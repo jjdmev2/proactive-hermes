@@ -55,8 +55,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-import ea_resolve
-import phconf
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import ea_resolve, phconf
+else:             # a script, or a flat test import
+    import ea_resolve
+    import phconf
 
 HERE = Path(__file__).resolve().parent   # once, at start: the runtime generation this run belongs to
 STATE = phconf.state_dir()
@@ -485,7 +488,7 @@ def retry_urgent() -> None:
     path = _urgent_path()
     if not path.exists():
         return
-    import desk_say
+    desk_say = phconf.sibling("desk_say")
     with (STATE / "compose.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not path.exists():
@@ -552,8 +555,7 @@ def compose(a, items: list[dict], *, flush=False, kick_now=True) -> int:
         if not print_only:
             # The desk posts in Bot Chat as a Bot reply (the say job). Queue first, still under the compose lock:
             # only a queued message is recorded as said. A failed enqueue rolls the items over for the next tick.
-            sys.path.insert(0, str(HERE))
-            import desk_say
+            desk_say = phconf.sibling("desk_say")
             key = _notice_key(ping)
             waiting = load_json(_urgent_path(), {}) if urgent else {}
             if urgent:

@@ -204,7 +204,7 @@ class ApiKeyScope(unittest.TestCase):
             with patch.dict(os.environ, {"OPENAI_API_KEY": "", "HERMES_HOME": str(own)}), \
                     patch.object(phconf, "hermes_home", return_value=own), patch.object(Path, "home", return_value=other):
                 self.assertEqual(ea_decide.api_key(), "")      # neither .env file is parsed by the plugin
-                with patch.object(phconf, "secret", side_effect=lambda n: {"OPENAI_API_KEY": "sk-own"}.get(n, "")):
+                with patch.object(phconf, "secret", side_effect=lambda n: {"PROACTIVE_OPENAI_API_KEY": "sk-own"}.get(n, "")):
                     self.assertEqual(ea_decide.api_key(), "sk-own")   # the profile's value, from Hermes
 
 

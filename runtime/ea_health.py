@@ -118,7 +118,6 @@ def kick_say() -> dict:
     """Run the say job now through desk_say.flush (`hermes cron run <say job>` while a message is due; nothing when
     none is, and non-urgent messages still wait out quiet hours). Never raises."""
     try:
-        sys.path.insert(0, str(HERE))
         import desk_say
         return desk_say.flush()
     except Exception as exc:

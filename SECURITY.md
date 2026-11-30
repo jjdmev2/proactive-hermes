@@ -45,6 +45,7 @@ Jobs must write their own short synopsis, never paste a mail body, full subject,
 
 - Your Bot's model provider sees what the desk reads, as in any Hermes chat.
 - With an OpenAI key, the Decisions API receives the short inputs listed under "Privacy and safety" in the README.
+- That request goes only to https://api.openai.com, never follows a redirect, and uses only the plugin's own key (PROACTIVE_OPENAI_API_KEY), never OPENAI_API_KEY.
 - With [instant mail push](README.md#instant-mail-push-optional) on, each mailbox you set up gets a login with its app password, sent only to that mailbox's IMAP server.
 
 The desk calls no push relay and never wakes your phone itself. The full list of what it touches outside its own folder is under "Disclosure" in the README.

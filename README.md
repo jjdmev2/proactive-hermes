@@ -12,7 +12,7 @@ A proactive executive-assistant desk for [Hermes Agent](https://hermes-agent.nou
 
 ---
 
-> **Quick start:** in the Hermes desktop app, open the **Bots** tab and click your Bot once (Bot Mode is on by default). Run `hermes plugins install jjdmev2/proactive-hermes --enable`, then open your Bot Chat and type **`/proactive setup`**. `hermes proactive doctor` checks that it all works. Add an OpenAI key for the [decision model](#the-decision-model-highly-recommended) in **Settings → Plugins → Proactive Hermes**.
+> **Quick start:** in the Hermes desktop app, open the **Bots** tab and click your Bot once (Bot Mode is on by default). Run `hermes plugins install jjdmev2/proactive-hermes --enable`, then open your Bot Chat and say **set up my proactive desk** (or type `/desk` to see how). `hermes proactive doctor` checks that it all works. Add an OpenAI key for the [decision model](#the-decision-model-highly-recommended) in **Settings → Plugins → Proactive Hermes**.
 
 ## Why Proactive Hermes?
 
@@ -113,7 +113,7 @@ Setup is a short chat in your Bot Chat. Two ways to start it:
 
 | Where | How |
 | :--- | :--- |
-| **In your Bot Chat** (recommended) | Type `/proactive setup`. If you just start chatting after installing, Hermes offers it once by itself. |
+| **In your Bot Chat** (recommended) | Say *set up my proactive desk*. If you just start chatting after installing, Hermes offers it once by itself. `/desk` shows how. |
 | **In a terminal** | `hermes proactive setup` |
 
 First you pick a starting point:
@@ -139,7 +139,7 @@ The mail radar checks your mail every 15 minutes. With push, new mail wakes it w
    - Outlook, Hotmail, Live and Microsoft 365: not possible. Microsoft allows only its own sign-in for mail, so an app password is refused. These mailboxes stay on the 15 minute checks.
    - Fastmail, Yahoo and others: your provider's app password page. If your provider has none, that mailbox stays on the 15 minute checks.
 2. **Paste it into Hermes, not into a chat.** Open **Settings → Plugins → Proactive Hermes** in the desktop app, or run `hermes plugins config proactive-hermes`. Fill **Mailbox 1 address** and **Mailbox 1 app password**. Use Mailbox 2 to 6 for more mailboxes. If your address does not end in gmail.com, icloud.com, me.com, mac.com, fastmail.com or a yahoo domain, also fill **Mailbox 1 IMAP server**. For a work Gmail on your company's domain that is imap.gmail.com. For anything else, take it from your provider's help page. The port is 993 unless your provider says otherwise.
-3. **Restart Hermes** so push starts: `hermes gateway restart`, or quit and reopen the desktop app. Run `/proactive setup` first if you have not yet. Restart again every time you add, change or replace a mailbox or its app password. Hermes reads them only when it starts.
+3. **Restart Hermes** so push starts: `hermes gateway restart`, or quit and reopen the desktop app. Set up the desk first if you have not yet. Restart again every time you add, change or replace a mailbox or its app password. Hermes reads them only when it starts.
 4. **Check it.** Run `hermes proactive doctor`. Under `mail_push`, each mailbox (`Mailbox 1 (gmail.com)`) shows `instant push`, or `15 min checks` with the reason and the fix. A `Gmail API` or `himalaya account` row on `15 min checks` is the normal reading connection.
 
 **If you skip it,** mail is checked every 15 minutes. Push only wakes the radar sooner, so the mailbox still has to be connected in [Give Hermes access](#give-hermes-access). Push pauses in quiet hours and stays off with `plugins.isolation: host`. Changing your normal password cancels Google and Apple app passwords; make a new one.

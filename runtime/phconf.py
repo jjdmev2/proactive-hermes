@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -152,6 +153,11 @@ def load(path: Path | None = None) -> dict:
     except (FileNotFoundError, ValueError):
         data = {}
     return merge(DEFAULTS, data)
+
+
+def sibling(name: str):
+    """Another runtime module from the same copy as phconf: this profile's package inside Hermes, flat in a script."""
+    return importlib.import_module(f"{__package__}.{name}" if __package__ else name)
 
 
 CFG = load()

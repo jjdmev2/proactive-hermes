@@ -134,7 +134,7 @@ class SecretRouteTests(unittest.TestCase):
             self.assertEqual(phconf.secret("OPENAI_API_KEY"), "")
 
     def test_decision_key_comes_from_get_secret_never_a_file(self):
-        with GuardedOpen(self), fake_scope(lambda name, default=None: {"OPENAI_API_KEY": "sk-1"}.get(name)):
+        with GuardedOpen(self), fake_scope(lambda name, default=None: {"PROACTIVE_OPENAI_API_KEY": "sk-1"}.get(name)):
             self.assertEqual(ea_decide.api_key(), "sk-1")
         with GuardedOpen(self), fake_scope(lambda name, default=None: None):
             self.assertEqual(ea_decide.api_key(), "")       # fail open: no key, no filter
@@ -146,17 +146,16 @@ class SecretRouteTests(unittest.TestCase):
             self.assertNotIn("HERMES_MOBILE_PUSH", path.read_text(), path.name)
         self.assertNotIn("HERMES_MOBILE_PUSH", manifest)
 
-    def test_decision_key_prefers_the_plugin_key_then_openai_fallback(self):
+    def test_decision_key_is_the_plugin_key_only(self):
         both = {"PROACTIVE_OPENAI_API_KEY": "sk-plugin", "OPENAI_API_KEY": "sk-provider"}
         with GuardedOpen(self), fake_scope(lambda name, default=None: both.get(name)):
             self.assertEqual(ea_decide.api_key(), "sk-plugin")
             self.assertEqual(ea_decide.key_status()[0], True)
         only_provider = {"OPENAI_API_KEY": "sk-provider"}
         with GuardedOpen(self), fake_scope(lambda name, default=None: only_provider.get(name)):
-            self.assertEqual(ea_decide.api_key(), "sk-provider")          # fallback where Hermes shows it
+            self.assertEqual(ea_decide.api_key(), "")                     # the provider key is never used
             ok, note = ea_decide.key_status()
-            self.assertFalse(ok)                                          # scheduled scripts will not see it
-            self.assertIn("Set PROACTIVE_OPENAI_API_KEY for scheduled runs", note)
+            self.assertFalse(ok)
             self.assertNotIn("sk-", note)
 
     def test_mobile_bridge_is_touched_in_one_function_only(self):

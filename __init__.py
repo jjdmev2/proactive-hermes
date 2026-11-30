@@ -1,6 +1,6 @@
 """Proactive Hermes: a quiet, proactive executive-assistant desk for Hermes Agent.
 
-Registers the `hermes proactive` CLI (setup, status, remove, questions), the `/proactive` slash command,
+Registers the `hermes proactive` CLI (setup, status, remove, questions), the `/desk` slash command (how to start setup),
 and three bundled skills: `proactive-setup` (the guided interview), `proactive-desk` (how to work
 the desk in chat: drafts, close-outs, promises) and `browser-bookings` (approval-gated rides, tickets,
 food). Setup installs the scheduled jobs and runtime scripts. Watch changes on an installed desk also install
@@ -24,11 +24,12 @@ SKILLS = {
 def _slash(raw_args: str = "", **_):
     arg = (raw_args or "").strip().lower()
     if arg in ("", "setup"):
-        return ("Load the proactive-setup skill (skill_view name='proactive-hermes:proactive-setup') and run the "
-                "setup interview with me now.")
+        return ("Proactive Hermes is set up in a short chat interview. Send me \"set up my proactive desk\" "
+                "and I will start it, or run `hermes proactive setup` in a terminal.")
     if arg == "status":
-        return "Run `hermes proactive status` in the terminal and summarise it for me in 3 short lines."
-    return "Usage: /proactive [setup|status]"
+        return ("Run `hermes proactive status` for your jobs and settings, or `hermes proactive doctor` "
+                "to check delivery, mail push and keys.")
+    return "Usage: /desk [setup|status]"
 
 
 SKIP_PLATFORMS = {"cron", "subagent", "delegation", "batch", "oneshot", "webhook"}
@@ -42,10 +43,7 @@ def _offer_setup(session_id: str = "", user_message: str = "", conversation_hist
                  is_first_turn: bool = False, model: str = "", platform: str = "", **_):
     """Once per profile, in a real chat, while not set up: nudge the model to offer setup. Never runs setup."""
     try:
-        import sys
-        sys.path.insert(0, str(HERE / "runtime"))
-        import ph_jobs  # pyright: ignore[reportMissingImports] (runtime/ above)
-        import phconf
+        from .runtime import ph_jobs, phconf
         if (platform or "").lower() in SKIP_PLATFORMS:
             return None
         data = phconf.data_dir()
@@ -66,9 +64,7 @@ def _offer_setup(session_id: str = "", user_message: str = "", conversation_hist
 def _start_mail_push(ctx) -> None:
     """Mail push (IMAP IDLE pokes the mail radar) runs only inside the gateway; CLI loads skip it."""
     try:
-        import sys
-        sys.path.insert(0, str(HERE / "runtime"))
-        import mail_idle
+        from .runtime import mail_idle
         outcome = mail_idle.start_in_gateway(ctx)
         logger.debug("proactive-hermes: mail push %s", outcome)
     except Exception as exc:
@@ -81,7 +77,7 @@ def register(ctx) -> None:
         name="proactive", help="Proactive Hermes: set up, status, remove",
         setup_fn=cli.setup_parser, handler_fn=cli.handle,
         description="Set up the proactive desk with Juan's setup or your own answers: `hermes proactive setup`.")
-    ctx.register_command("proactive", _slash, description="Set up or check Proactive Hermes",
+    ctx.register_command("desk", _slash, description="How to set up or check Proactive Hermes",
                          args_hint="[setup|status]")
     ctx.register_hook("pre_llm_call", _offer_setup)
     _start_mail_push(ctx)

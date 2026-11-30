@@ -16,7 +16,10 @@ from email.utils import getaddresses, parsedate_to_datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-import phconf
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import phconf
+else:             # a script, or a flat test import
+    import phconf
 RESOLVABLE = {"send", "reply", "intro", "questions", "followup", "book", "decide", "pay"}
 FRESH = timedelta(hours=48)
 MAX_DRAFT = 2500
@@ -223,7 +226,7 @@ def draft_version(row: dict) -> str:
 
 
 def _say_statuses(notices) -> dict[str, dict]:
-    import desk_say
+    desk_say = phconf.sibling("desk_say")
     turns = None
     try:
         turns = desk_say.bot_chat_turns()

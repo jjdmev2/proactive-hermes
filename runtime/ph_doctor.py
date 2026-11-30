@@ -25,8 +25,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import phconf  # noqa: E402
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import phconf
+else:             # a script, or a flat test import
+    import phconf
 
 FIX = {
     "gateway": "Start Hermes for this profile: open the Hermes desktop app (or run `hermes gateway start`). "
@@ -125,7 +127,7 @@ def check_bot_chat(home: Path) -> tuple[bool, str]:
 
 def check_say_job() -> tuple[bool, str]:
     """Check that setup recorded an active worker with the exact own-profile Bot Chat route."""
-    import desk_say
+    desk_say = phconf.sibling("desk_say")
     jid = desk_say.say_job_id()
     if not jid:
         return False, "not installed"
@@ -146,7 +148,7 @@ def check_mobile(home: Path) -> tuple[bool, str]:
     plugin = any((home / "plugins" / n).exists() for n in ("hermes-mobile-device-access", "hermes-mobile-push"))
     try:
         from contextlib import closing
-        import ea_reminders
+        ea_reminders = phconf.sibling("ea_reminders")
         with closing(ea_reminders.bridge(read_only=True)) as db:   # the one mobile bridge access point
             paired = bool(db.execute("SELECT count(*) FROM devices").fetchone()[0])
     except Exception:
@@ -163,7 +165,7 @@ def report(send_test: bool = False) -> dict:
     bc = check_bot_chat(home)
     mob = check_mobile(home)
     try:
-        import ea_decide
+        ea_decide = phconf.sibling("ea_decide")
         dec = ea_decide.key_status()   # what the scheduled jobs will see, not just this command
     except Exception:
         dec = (False, "unavailable")
@@ -173,7 +175,7 @@ def report(send_test: bool = False) -> dict:
     except Exception as exc:
         say = (False, f"{type(exc).__name__}"[:80])
     try:
-        import desk_say
+        desk_say = phconf.sibling("desk_say")
         issues = desk_say.delivery_issues()
         receipts = (not issues, ", ".join(issues))
     except Exception as exc:
@@ -190,7 +192,7 @@ def report(send_test: bool = False) -> dict:
         out["checks"][name] = row
     # One row per mailbox: instant push (IMAP IDLE), or the radar schedule with the reason and the next step.
     try:
-        import mail_idle
+        mail_idle = phconf.sibling("mail_idle")
         out["mail_push"] = mail_idle.push_report()
     except Exception as exc:
         out["mail_push"] = {"all": {"mode": "15 min checks", "reason": f"push status unreadable ({type(exc).__name__})",
@@ -208,7 +210,7 @@ def report(send_test: bool = False) -> dict:
 
 def send_test_message(wait_s: float = 60) -> dict:
     """Queue one test message, kick the say job, then wait for the Bot's reply in Bot Chat (read only)."""
-    import desk_say
+    desk_say = phconf.sibling("desk_say")
     owner = phconf.owner()
     text = (f"Proactive Hermes is connected, {owner}. Desk messages will land here, like this one. "
             f"({time.strftime('%H:%M')})")   # a new text each run, so a second test is not a duplicate

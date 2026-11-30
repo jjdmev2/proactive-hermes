@@ -54,9 +54,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import ph_jobs  # noqa: E402
-import phconf  # noqa: E402
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import ph_jobs, phconf
+else:             # a script, or a flat test import
+    import ph_jobs
+    import phconf
 
 DEBOUNCE_S = 30
 MIN_GAP_S = 120
@@ -88,7 +90,7 @@ MICROSOFT = ("outlook", "hotmail", "live")   # outlook.com, hotmail.co.uk, live.
 MICROSOFT_HOSTS = ("office365.com", "outlook.com", "office.com")   # outlook.office365.com, imap-mail.outlook.com, ...
 YAHOO_HOST = "imap.mail.yahoo.com"           # yahoo.com, yahoo.co.uk, yahoo.fr, ...; not Yahoo Japan (yahoo.co.jp)
 
-log = logging.getLogger("proactive_hermes.mail_idle")
+log = logging.getLogger(__name__ if __package__ else "proactive_hermes.mail_idle")   # one logger per profile copy
 log.addHandler(logging.NullHandler())
 
 
@@ -850,10 +852,7 @@ def enabled(cfg: dict | None = None) -> bool:
 
 
 def is_gateway_process() -> bool:
-    if "gateway.run" in sys.modules:
-        return True
-    argv = [a for a in sys.argv[1:] if not a.startswith("-")]
-    return "gateway" in argv and "run" in argv[argv.index("gateway") + 1:]
+    return "gateway.run" in sys.modules   # the same test Hermes uses (hermes_cli/cli_config_load.py)
 
 
 def build_service(ctx=None, *, dry_run: bool = False, secret=None) -> Service:

@@ -33,9 +33,12 @@ from tempfile import NamedTemporaryFile
 
 HERE = Path(__file__).resolve().parent
 RUNTIME = HERE / "runtime"
-sys.path.insert(0, str(RUNTIME))
-import phconf  # noqa: E402
-import ph_jobs  # noqa: E402
+if __package__:   # hermes_plugins.<slug>.jobs: the same runtime copy as cli.py, no sys.path
+    from .runtime import phconf, ph_jobs
+else:
+    sys.path.insert(0, str(RUNTIME))
+    import phconf  # noqa: E402
+    import ph_jobs  # noqa: E402
 
 PREFIX = ph_jobs.PREFIX
 logger = logging.getLogger(__name__)

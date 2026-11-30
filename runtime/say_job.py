@@ -6,7 +6,6 @@ Empty output is silent. See desk_say.py for recovery, quiet hours and delivery r
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desk_say  # noqa: E402
 
 if __name__ == "__main__":

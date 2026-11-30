@@ -59,7 +59,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-import phconf
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import phconf
+else:             # a script, or a flat test import
+    import phconf
 
 PROFILE = phconf.hermes_home()
 OUTBOX = "reminder_outbox.json"

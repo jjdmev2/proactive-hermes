@@ -121,8 +121,7 @@ class DoctorTests(unittest.TestCase):
              mock.patch.object(ea_decide.phconf, "secret", side_effect=lambda n: {"OPENAI_API_KEY": "sk-x"}.get(n, "")):
             rep = ph_doctor.report()
         dec = rep["checks"]["decisions"]
-        self.assertFalse(dec["ok"])                       # OPENAI_API_KEY alone never reaches scheduled scripts
-        self.assertIn("Set PROACTIVE_OPENAI_API_KEY for scheduled runs", dec["note"])
+        self.assertFalse(dec["ok"])                       # OPENAI_API_KEY alone is never used
         self.assertIn("hermes plugins config proactive-hermes", dec["fix"])
         self.assertNotIn("sk-x", str(rep))
 

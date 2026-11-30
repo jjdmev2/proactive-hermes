@@ -4,7 +4,7 @@
 Used as a cheap first filter before any agent wakes up: "does this mail need the owner?",
 "is this sent message a promise?", "is this the same matter?". About 0.35 s and $0.00003 per call.
 
-Optional and fail-open: no key (PROACTIVE_OPENAI_API_KEY, else OPENAI_API_KEY where Hermes shows it), a network error or a bad reply leaves items unscored
+Optional and fail-open: no key (PROACTIVE_OPENAI_API_KEY), a network error or a bad reply leaves items unscored
 and keeps mail and Slack messages. Mail triage uses sender, subject and up to 600 body characters.
 
   ea_decide.py ask --input TEXT --predicate "statement"          -> {"probability": 0.87}
@@ -27,8 +27,10 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import phconf  # noqa: E402
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import phconf
+else:             # a script, or a flat test import
+    import phconf
 
 URL = "https://api.openai.com/v1/decisions"
 PLUGIN_KEY = "PROACTIVE_OPENAI_API_KEY"   # Settings -> Plugins -> Proactive Hermes -> OpenAI key for the decision filter
@@ -54,29 +56,32 @@ MAIL_CONTEXT = (
 def api_key() -> str:
     if not phconf.CFG.get("decisions", {}).get("enabled", True):
         return ""
-    # Through Hermes's secret scope only (the active profile's value); never parsed from a .env file. The plugin's
-    # own key first: Hermes hides provider keys such as OPENAI_API_KEY from scheduled scripts and terminal
-    # commands, but not PROACTIVE_OPENAI_API_KEY. OPENAI_API_KEY is only a fallback where Hermes lets it through.
-    return phconf.secret(PLUGIN_KEY) or phconf.secret("OPENAI_API_KEY")
+    # Through Hermes's secret scope only (the active profile's value); never parsed from a .env file. Only the
+    # plugin's own key: never the provider's OPENAI_API_KEY.
+    return phconf.secret(PLUGIN_KEY)
 
 
 def key_status() -> tuple[bool, str]:
-    """(will the scheduled jobs have a key, plain note). Scheduled scripts see PROACTIVE_OPENAI_API_KEY only:
-    Hermes strips OPENAI_API_KEY from them, so finding it here (in a Hermes command) proves nothing for cron."""
+    """(will the scheduled jobs have a key, plain note)."""
     if not phconf.CFG.get("decisions", {}).get("enabled", True):
         return True, "decision filter turned off in settings"
     if phconf.secret(PLUGIN_KEY):
         return True, f"{PLUGIN_KEY} found: scheduled runs use it"
-    if phconf.secret("OPENAI_API_KEY"):
-        return False, (f"only OPENAI_API_KEY found. Hermes hides it from scheduled scripts, so scheduled runs go "
-                       f"without the filter. Set {PLUGIN_KEY} for scheduled runs (it can be the same key)")
     return False, f"no {PLUGIN_KEY}"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None   # urllib then raises HTTPError(3xx): the key never follows a redirect, to any host
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _post(body: dict, key: str, timeout: float = TIMEOUT) -> dict:
     req = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https URL)
+    with _OPENER.open(req, timeout=timeout) as resp:
         return json.loads(resp.read())
 
 

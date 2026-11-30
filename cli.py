@@ -18,9 +18,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "runtime"))
-sys.path.insert(0, str(HERE))
-import phconf  # noqa: E402
+if __package__:   # loaded by Hermes as hermes_plugins.<slug>.cli: this profile's own copy, no sys.path
+    from .runtime import phconf
+else:             # `python3 cli.py ...` (documented fallback) and flat test imports
+    sys.path.insert(0, str(HERE / "runtime"))
+    sys.path.insert(0, str(HERE))
+    import phconf  # noqa: E402
 
 PRESETS = HERE / "presets"
 
@@ -92,9 +95,8 @@ def detect() -> dict:
             pass
     if phconf.google_api().exists():
         found["mail.gmail_api"] = True
-    sys.path.insert(0, str(HERE / "runtime"))
     try:
-        import ea_decide
+        ea_decide = phconf.sibling("ea_decide")
         found["decisions.enabled"] = ea_decide.key_status()[0]   # what the scheduled jobs will see
     except Exception:
         pass
@@ -298,7 +300,7 @@ def decisions_note(cfg: dict) -> str:
     d = cfg.get("decisions", {})
     if not d.get("enabled"):
         return ""
-    import ea_decide
+    ea_decide = phconf.sibling("ea_decide")
     scheduled, _ = ea_decide.key_status()
     if scheduled:
         return "Fast decisions: PROACTIVE_OPENAI_API_KEY found, noise filter and promise checks are on."
@@ -512,12 +514,12 @@ def handle(args) -> int:
     if cmd == "watch":
         return handle_watch(args, jobs)
     if cmd == "doctor":
-        import ph_doctor
+        ph_doctor = phconf.sibling("ph_doctor")
         print(json.dumps(ph_doctor.report(getattr(args, "send_test", False)), indent=1, ensure_ascii=False))
         return 0
     if cmd == "questions":
         try:
-            import ph_doctor
+            ph_doctor = phconf.sibling("ph_doctor")
             delivery = ph_doctor.report()["checks"]
         except Exception:
             delivery = {}
@@ -636,7 +638,7 @@ def handle(args) -> int:
           f"{actions.count('replace')} replaced, {_removal_summary(rows)}.")
     print("Done. Setup saved.")
     try:
-        import ph_doctor
+        ph_doctor = phconf.sibling("ph_doctor")
         rep = ph_doctor.report()
         for name, row in rep["checks"].items():
             if not row["ok"] and name in ("gateway", "bot_chat", "mobile", "say_job"):

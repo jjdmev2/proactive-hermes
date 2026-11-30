@@ -502,13 +502,12 @@ class GatewayStartTests(Base):
         self.assertFalse(old.fence.is_open())          # the old generation can never poke again
         self.assertTrue(mi._SERVICE.fence.is_open())
 
-    def test_is_gateway_process_reads_argv(self):
-        with patch.object(sys, "argv", ["hermes", "-p", "x", "gateway", "run", "--replace"]), \
-             patch.dict(sys.modules, {"gateway.run": None}):
-            sys.modules.pop("gateway.run")
+    def test_is_gateway_process_is_gateway_run_loaded(self):
+        with patch.dict(sys.modules, {"gateway.run": object()}):
             self.assertTrue(mi.is_gateway_process())
-        with patch.object(sys, "argv", ["hermes", "proactive", "doctor"]):
-            self.assertFalse(mi.is_gateway_process())
+        with patch.dict(sys.modules), patch.object(sys, "argv", ["hermes", "gateway", "run"]):
+            sys.modules.pop("gateway.run", None)
+            self.assertFalse(mi.is_gateway_process())   # argv alone never counts
 
     def test_default_feature_on_and_preset(self):
         self.assertIs(phconf.DEFAULTS["features"]["mail_push"], True)

@@ -210,8 +210,6 @@ def fetch(now: datetime, fixture: str | None) -> list[dict]:
     if fixture:
         rows = json.loads(Path(fixture).read_text(encoding="utf-8"))
         return rows if isinstance(rows, list) else []
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
     import gcal_full
     low, high = window()
     return gcal_full.events((now + low).isoformat(), (now + high).isoformat())

@@ -45,8 +45,11 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-import ph_jobs
-import phconf
+if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
+    from . import ph_jobs, phconf
+else:             # a script, or a flat test import
+    import ph_jobs
+    import phconf
 
 STATE = phconf.state_dir()
 OUTBOX = STATE / "say_outbox.jsonl"
@@ -441,7 +444,7 @@ def next_output() -> str | None:
     if problem:
         return None
     reconcile_handoffs(jid, details=details, runs=runs, running=running[0])
-    import ea_desk
+    ea_desk = phconf.sibling("ea_desk")
     ea_desk.retry_urgent()  # only already-composed notices; no source reads or recursive kick
     ea_desk.release_held()
     row = take_next(jid, running[0], details.get("Name") or SAY_JOB_NAME)
@@ -452,8 +455,8 @@ def next_output() -> str | None:
 
 def enqueue(text: str, key: str, job: str = "", urgent: bool = False) -> dict:
     """Queue TEXT (fsynced) without kicking. Raises on a write failure, so a caller never records it as said."""
-    from ea_desk import MAX_NOTICE_CHARS, strip_message_urls
-    text = strip_message_urls(text).strip()[:MAX_NOTICE_CHARS].rstrip()
+    ea_desk = phconf.sibling("ea_desk")
+    text = ea_desk.strip_message_urls(text).strip()[:ea_desk.MAX_NOTICE_CHARS].rstrip()
     if not text:
         return {"status": "empty"}
     mid = msg_id(key, text)

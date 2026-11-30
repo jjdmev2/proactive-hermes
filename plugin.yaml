@@ -10,7 +10,7 @@ description: >
   reaches your chat: one short numbered message, nothing at night unless it is urgent. It
   tracks your promises, brings ready drafts, blocks trips and tells you when to leave, and
   sets phone reminders and alarms. It acts only within the approval levels you choose;
-  sending, buying and registering wait for your yes. Set up with /proactive setup.
+  sending, buying and registering wait for your yes. Set up by saying "set up my proactive desk" in chat.
 # The manifest floor stays at the last release so the plugin loads everywhere. The real gate is setup's preflight: it imports
 # cron.plugin_api (ensure_named_job, delivery_platforms, in current main and canary, not in v0.23.4) before any change.
 requires_hermes: ">=0.23.4"
@@ -20,11 +20,6 @@ provides_tools: []
 python_dependencies:
   - "holidays>=0.40,<1"
 provides_hooks: [pre_llm_call]
-optional_env:
-  - name: OPENAI_API_KEY
-    description: "Optional fallback for the decision filter, used only where Hermes shows it to the plugin. Scheduled runs need PROACTIVE_OPENAI_API_KEY."
-    url: https://platform.openai.com/api-keys
-    secret: true
 # Shown in Settings -> Plugins -> Proactive Hermes and in `hermes plugins config proactive-hermes`. Secrets are
 # Hermes secrets read with get_secret, never from a file.
 config_schema:

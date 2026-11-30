@@ -5,6 +5,7 @@ import argparse
 from contextlib import redirect_stderr, redirect_stdout
 import imaplib
 import importlib.util
+import sys
 from io import StringIO
 import json
 import os
@@ -275,9 +276,12 @@ class UninstalledWatchTests(WatchFixture):
                 mail_idle.stop_service()
 
     def test_staged_watch_does_not_hide_first_chat_setup_offer(self):
-        spec = importlib.util.spec_from_file_location("ph_offer_test", jobs.HERE / "__init__.py")
+        spec = importlib.util.spec_from_file_location("ph_offer_test", jobs.HERE / "__init__.py",
+                                                      submodule_search_locations=[str(jobs.HERE)])   # as Hermes loads it
         assert spec is not None and spec.loader is not None
         plugin = importlib.util.module_from_spec(spec)
+        self.addCleanup(lambda: [sys.modules.pop(n) for n in list(sys.modules) if n.split(".")[0] == "ph_offer_test"])
+        sys.modules[spec.name] = plugin
         spec.loader.exec_module(plugin)
         self.assertEqual(self.command(ADD + ["--then", "tell"])[0], 0)
         flag = self.config.with_name("setup_offered")
