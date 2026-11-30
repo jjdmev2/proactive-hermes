@@ -379,7 +379,10 @@ def _needles(who, terms) -> list[str]:
     return list(dict.fromkeys(s for raw in [who, *terms] if (s := _text(raw).strip())))
 
 
-def search_ledgers(who, terms) -> dict:
+def search_ledgers(who, terms, *, with_decisions: bool = True, limit: int = 8) -> dict:
+    """Ledger rows (and DECISIONS.md lines unless WITH_DECISIONS is False) whose key or text holds a needle as a whole word.
+    At most LIMIT rows in all; DECISIONS.md lines count toward it, so a caller that wants ledger rows only passes
+    with_decisions=False."""
     needles = _needles(who, terms)
     patterns = [re.compile(r"\b" + re.escape(re.sub(r"[-_]+", " ", n)) + r"\b", re.I) for n in needles]
 
@@ -390,7 +393,7 @@ def search_ledgers(who, terms) -> dict:
     ledger, decisions, related, sources, gaps = [], [], [], [], []
     cutoff = _timestamp(now()) - timedelta(days=7)
     try:
-        for line in (root / "DECISIONS.md").read_text(encoding="utf-8").splitlines():
+        for line in (root / "DECISIONS.md").read_text(encoding="utf-8").splitlines() if with_decisions else ():
             if matches(line):
                 decisions.append(_clip(line, 240))
                 if len(decisions) == 8:
@@ -420,7 +423,7 @@ def search_ledgers(who, terms) -> dict:
                 continue
             if name == "promises" and row.get("source") and len(sources) < 8:
                 sources.append(_text(row["source"]))
-            if len(ledger) + len(decisions) < 8:
+            if len(ledger) + len(decisions) < limit:
                 ledger.append({"source": name, "key": key, "text": _clip(summary or key, 240)})
             if len(related) < 8 and key not in related:
                 related.append(key)

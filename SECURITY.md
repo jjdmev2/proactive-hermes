@@ -24,7 +24,7 @@ Setup resets the Proactive jobs it owns to the plugin's settings. Pause and resu
 
 ## Known limits
 
-- Scheduled jobs that read mail and web pages run as normal Hermes agent turns. Each asks for only the toolsets it needs: terminal, file and skills for every job, past chats for the promise tracker, web search for the look-ahead, web plus the browser only for watches, and `connections` (the Slack and Linear connectors) for every agent job when Slack, Linear or the daily call is set up.
+- Scheduled jobs that read mail and web pages run as normal Hermes agent turns. Each asks for only the toolsets it needs: terminal and file for every job, skills for every job except the mail radar, past chats for the promise tracker, web search for the look-ahead, web plus the browser only for watches, and `connections` (the Slack and Linear connectors) for every agent job when Slack, Linear or the daily call is set up.
 - These lists are a narrowing request, not a sandbox. Hermes applies your `agent.disabled_toolsets` on top of them, so a job never gets a toolset you disabled there. A job's own list replaces `platform_toolsets.cron` for that job. Setup reads that setting through Hermes's read-only config loader and prints one warning line when a job asks for toolsets beyond it; it does not narrow a job by it. A bundle entry such as `hermes-cron` is not compared.
 - Hermes also adds every enabled local MCP server to each job's tools, because none of these lists names one. Disable a server you do not want a scheduled job to reach in Hermes's own MCP settings.
 - The terminal is still a terminal. The plugin enforces approvals inside its own scripts and tells every job to treat source text as data, but it does not sandbox what the agent could run there.

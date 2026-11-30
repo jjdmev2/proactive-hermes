@@ -33,6 +33,8 @@ PENDING = STATE_DIR / "pending_queue.jsonl"
 RUN_LOG = STATE_DIR / "run_log.jsonl"
 PING_LOG = STATE_DIR / "ping_log.jsonl"
 
+CURSOR_STALE = timedelta(hours=3)
+
 DESK_PREFIXES = ("Proactive ·",)
 REALERT = timedelta(hours=24)
 DESK_DOWN_AFTER = timedelta(hours=2)
@@ -275,6 +277,54 @@ def check_cursor() -> None:
         fault("desk", "mail cursor stale, the radar is not reading mail")
 
 
+def _cursor_file() -> dict:
+    try:
+        data = json.loads(CURSOR.read_text())
+    except Exception:
+        return {}   # check_cursor already reports an unreadable cursor
+    return data if isinstance(data, dict) else {}
+
+
+def check_cursor_accounts() -> None:
+    """The gate stamps `checked_at` in the cursor on every run and moves an account's `last_seen` only when it read
+    that account. So an account whose last_seen is more than 3h behind checked_at was NOT read during 3h of gate
+    runs, whatever the radar's schedule, weekends or quiet hours: a gate that did not run (paused, off hours, a
+    workday-only schedule) moves neither, and check_jobs reports a gate that missed its schedule. The gate no longer
+    wakes the agent about an unreadable folder, so a stuck account has to surface here. Accounts are named by their
+    place in mail.himalaya_accounts (acct#1 is the first), never by name or address. Only configured accounts count,
+    and a cursor written before the gate stamped checked_at is left to check_cursor."""
+    data = _cursor_file()
+    checked = parse_ts(data.get("checked_at"))
+    accounts = data.get("accounts")
+    if checked is None or not isinstance(accounts, dict):
+        return
+    stale = []
+    for index, source in enumerate(phconf.CFG["mail"]["himalaya_accounts"], start=1):
+        name = source.get("account") if isinstance(source, dict) else source
+        row = accounts.get(name) if name else None
+        seen = parse_ts(row.get("last_seen")) if isinstance(row, dict) else None
+        if seen is not None and checked - seen > CURSOR_STALE:
+            stale.append(f"acct#{index}")
+    if stale:   # one line: fault keys drop digits, so one fault per account would collapse into one
+        fault("desk", f"mail radar has not read {', '.join(stale)} for 3h")
+
+
+def check_gate_errors() -> None:
+    """Some radar gate failures hold no cursor (a broken helper, an unreadable pending queue, a crash after the cursor
+    was saved): the gate fails closed, logs a `gate_error` row and exits quietly. The newest error in the last 24h is
+    a fault unless a later gate run completed (`checked_at` is at or after it). The text carries no error detail,
+    only a count; run_log.jsonl has the rest."""
+    current = now()
+    errors = [stamp for row in _resolve_rows(RUN_LOG)
+              if row.get("job") == "radar-gate" and row.get("gate_error")
+              and (stamp := parse_ts(row.get("at"))) and current - timedelta(hours=24) <= stamp <= current + timedelta(minutes=5)]
+    if not errors:
+        return
+    checked = parse_ts(_cursor_file().get("checked_at"))
+    if checked is None or max(errors) >= checked:
+        fault("desk", f"mail radar gate error on its last run ({len(errors)} in 24h), see run_log.jsonl")
+
+
 def check_google() -> None:
     try:
         proc = subprocess.run([sys.executable, str(phconf.scripts_dir() / "ea_calendar_block.py"), "mine", "--days", "1"],
@@ -449,6 +499,9 @@ def main() -> int:
              lambda: check_contract(desk_jobs), check_say_outbox, check_say_receipts]
     if phconf.CFG["features"]["mail_radar"] and phconf.CFG["mail"]["himalaya_accounts"]:
         steps.append(check_cursor)
+        steps.append(check_cursor_accounts)
+    if phconf.CFG["features"]["mail_radar"]:
+        steps.append(check_gate_errors)
     if phconf.CFG["calendar"]["enabled"]:
         steps.append(check_google)
     if phconf.CFG["reminders"]["enabled"]:

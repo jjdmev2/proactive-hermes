@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfoNotFoundError
 import cli
 import jobs
 
+RADAR_TOOLSETS = ["terminal", "file"]   # the mail radar's prompt is self-contained: no skills, no desk contract
 REAL_API_PROBLEM = jobs.api_problem
 REAL_TOOLSETS_SETTING = jobs.cron_toolsets_setting
 
@@ -615,7 +616,7 @@ class JobSetupTests(unittest.TestCase):
         self.assertEqual(self.registry()["replacing"]["mail_radar"]["old"], old)
         new = self.registry()["mail_radar"]["id"]
         self.assertNotEqual(new, old)
-        self.assertEqual(self.run.toolsets[new], ["terminal", "file", "skills"])
+        self.assertEqual(self.run.toolsets[new], RADAR_TOOLSETS)
         self.assertEqual(self.run.states[new], "active")
         self.assertEqual(target.read_text(), "partial")
         self.assertEqual(list(target.parent.iterdir()), [target])
@@ -638,7 +639,7 @@ class JobSetupTests(unittest.TestCase):
         self.cfg["mail"]["gmail_api"] = True
         jobs.apply(self.cfg, run=self.run)
         names = self.by_name()
-        want = {"Proactive · mail radar": ["terminal", "file", "skills"],
+        want = {"Proactive · mail radar": RADAR_TOOLSETS,
                 "Proactive · promise tracker": ["terminal", "file", "skills", "session_search"],
                 "Proactive · look-ahead": ["terminal", "file", "skills", "web"]}
         for name, toolsets in want.items():
@@ -697,7 +698,7 @@ class JobSetupTests(unittest.TestCase):
         new = json.loads(path.read_text())["mail_radar"]["id"]
         self.assertNotEqual(new, old)
         self.assertNotIn(old, self.run.live)
-        self.assertEqual(self.run.toolsets[new], ["terminal", "file", "skills"])
+        self.assertEqual(self.run.toolsets[new], RADAR_TOOLSETS)
         self.assertEqual(self.run.states.get(new, "active"), "active")
         # The new job exists before the old one goes; the old one is paused during the swap so both never run.
         steps = [(a[2], a[3] if len(a) > 3 else "") for a in self.run.calls if a[2] != "list"]
@@ -707,6 +708,32 @@ class JobSetupTests(unittest.TestCase):
         # written into Hermes's own cron/output.
         self.assertEqual(self.kept(old, "2026-11-20_08-00-00.md").read_text(), "## Response\n[SILENT]\n")
         self.assertFalse((self.home / "cron" / "output" / new).exists())
+
+    def test_radar_installed_with_the_previous_toolsets_is_swapped_for_the_narrower_set(self):
+        """A radar made by the release that gave it skills (terminal, file, skills) is replaced, not edited: enabled
+        toolsets cannot be changed by `hermes cron edit`. The old job is paused first and removed last."""
+        path, old = self._old_radar()
+        previous = ["terminal", "file", "skills"]
+        reg = json.loads(path.read_text())
+        reg["mail_radar"]["toolsets"] = previous
+        path.write_text(json.dumps(reg))
+        self.run.toolsets[old] = previous
+        self.run.calls.clear()
+        rows = {r["job"]: r["action"] for r in jobs.apply(self.cfg, run=self.run)}
+        self.assertEqual(rows["Proactive · mail radar"], "replace")
+        new = self.registry()["mail_radar"]["id"]
+        self.assertNotEqual(new, old)
+        self.assertNotIn(old, self.run.live)
+        self.assertEqual(self.run.toolsets[new], RADAR_TOOLSETS)
+        self.assertEqual(self.registry()["mail_radar"]["toolsets"], RADAR_TOOLSETS)
+        self.assertNotIn("replacing", self.registry())
+        steps = [(a[2], a[3] if len(a) > 3 else "") for a in self.run.calls if a[2] != "list"]
+        self.assertLess(steps.index(("pause", old)), steps.index(("edit", new)))
+        self.assertLess(steps.index(("edit", new)), steps.index(("remove", old)))
+        # The same toolsets again is a plain keep: no second swap.
+        self.run.calls.clear()
+        rows = {r["job"]: r["action"] for r in jobs.apply(self.cfg, run=self.run)}
+        self.assertEqual(rows["Proactive · mail radar"], "keep")
 
     def test_replace_waits_for_a_late_history_writer_even_when_latest_attempt_was_refused(self):
         _, old = self._old_radar()
@@ -811,7 +838,7 @@ class JobSetupTests(unittest.TestCase):
             stale = self.registry()["mail_radar"]["id"]
             self.assertIn("connections", self.run.toolsets[stale])
             self.cfg["slack"]["enabled"] = False
-            wanted = ["terminal", "file", "skills"]
+            wanted = RADAR_TOOLSETS
 
             def poll(argv, **kwargs):
                 if argv[2:4] == ["runs", old]:
@@ -995,7 +1022,7 @@ class JobSetupTests(unittest.TestCase):
         self.assertNotIn("replacing", reg)
         self.assertNotEqual(new, old)
         self.assertNotIn(old, self.run.live)
-        self.assertEqual(self.run.toolsets[new], ["terminal", "file", "skills"])
+        self.assertEqual(self.run.toolsets[new], RADAR_TOOLSETS)
         self.assertEqual(self.run.states.get(new, "active"), "active" if active else "paused")
         self.assertEqual(self.setup_names(), [])   # no leftover "(setup ...)" job
         self.assertEqual([self.run.names[j] for j in self.run.live if "mail radar" in self.run.names[j]],
@@ -1332,7 +1359,7 @@ class JobSetupTests(unittest.TestCase):
         self.cfg["mail"]["gmail_api"] = True
         self.run.live["abcdef123456"] = ["--name", "Proactive · mail radar"]
         self.run.names["abcdef123456"] = "Proactive · mail radar"
-        self.run.toolsets["abcdef123456"] = ["terminal", "file", "skills"]   # even matching settings
+        self.run.toolsets["abcdef123456"] = RADAR_TOOLSETS   # even matching settings
         jobs.apply(self.cfg, run=self.run)
         self.assertEqual(self.run.live["abcdef123456"], ["--name", "Proactive · mail radar"])
         touched = {a[3] for a in self.run.calls if a[2] in ("edit", "remove", "pause", "resume")}
@@ -1421,7 +1448,10 @@ class JobSetupTests(unittest.TestCase):
                 if pattern.search(prompt) and (toolset != "web" or job["key"] in ("lookahead",) or "watch" in job):
                     with self.subTest(job=job["key"], toolset=toolset):
                         self.assertIn(toolset, toolsets)
-            self.assertTrue({"terminal", "file", "skills"} <= set(toolsets))
+            self.assertTrue({"terminal", "file"} <= set(toolsets))
+            # skills lets a job read the desk contract; the radar's own prompt carries what it needs instead
+            self.assertEqual("skills" in toolsets, job["key"] != "mail_radar", job["key"])
+            self.assertEqual(job["key"] == "mail_radar", "desk-contract.md" not in prompt, job["key"])
         self.assertGreater(checked, 9)
         self.assertRegex(contract, "connector")   # the contract points every job at the connector tools
         for key in ("morning_brief", "slack_sweep", "work_recap_after_daily", "work_recap_evening", "promises",

@@ -57,10 +57,10 @@ JOBS: list[dict] = [
              "Pick at most 5 items {{OWNER}} must do or decide today: conflicts, deadlines, people waiting, promises due. "
              "Every open promise that is overdue or due by tomorrow becomes an action item (key = the promise key, with act/who/to), "
              "resolved per the contract. Header for compose: --header \"Morning {{OWNER}}, <N> things:\" (add it to the compose command)."},
+    # Its own short, self-contained prompt (prompts/mail_radar.md, no HEAD or TAIL): it does not read the desk contract,
+    # the gate already did the Sent check, and every run writes its items to the new path the gate names.
     {"key": "mail_radar", "name": ph_jobs.NAMES["mail_radar"], "job": "radar", "flags": "--take-pending ", "script": "ea_radar_gate.py",
-     "body": "Mail radar. The gate context lists new mail since the last run. Keep only mail {{OWNER}} must answer, pay or "
-             "decide on, or a real deadline. Check Sent first: if they already answered, drop it. A mail that needs an answer "
-             "gets act/who/to and the contract's resolve step (max 1 per run). Newsletters, receipts, notifications: leave out."},
+     "standalone": True, "body_file": "mail_radar.md"},
     {"key": "slack_sweep", "name": ph_jobs.NAMES["slack_sweep"], "job": "sweep", "flags": "",
      "body": "Slack and calendar sweep. Read Slack since the last sweep: DMs to {{OWNER}} and these channels: {{SLACK_CHANNELS}}. "
              "Keep only asks waiting on {{OWNER}} (a question, a review, an approval) where they have not answered yet. "
@@ -117,7 +117,8 @@ JOBS: list[dict] = [
 
 # Agent jobs read untrusted mail, Slack, calendar and web text, so each asks for only the toolsets it needs
 # (cron.plugin_api.ensure_named_job enabled_toolsets; `hermes cron edit` keeps them). terminal runs the desk scripts
-# and the mail and calendar commands, file writes untrusted text to files, skills reads the desk contract.
+# and the mail and calendar commands, file writes untrusted text to files, skills reads the desk contract (the mail
+# radar's prompt carries what it needs, so it gets neither the contract nor skills).
 # Slack and Linear are hosted connector tools: Hermes refuses every connector call unless the job has the
 # `connections` toolset, and it adds only local MCP servers on top of a per-job list, never connectors. So every
 # agent job gets `connections` when Slack, Linear or the daily call is set up: the briefs, the sweep, the recaps, the
@@ -127,6 +128,7 @@ JOBS: list[dict] = [
 BASE_TOOLSETS = ["terminal", "file", "skills"]
 CONNECTORS = "connections"
 TOOLSETS: dict[str, list[str]] = {
+    "mail_radar": ["terminal", "file"],               # no skills: its prompt is self-contained
     "promises": BASE_TOOLSETS + ["session_search"],   # "what they told you in chat" reads past chats
     "lookahead": BASE_TOOLSETS + ["web"],             # operator timetables, organiser pages and weather
 }
@@ -373,6 +375,8 @@ def prompt_for(job: dict, cfg: dict) -> str:
         v["ITEM_FILE"] = f"{v['STATE']}/desk_items.json"
         v["ITEM_HINT"] = " (an empty list [] is fine)"
         body = job.get("body") or (HERE / "prompts" / job["body_file"]).read_text().strip()
+    if job.get("standalone"):
+        return render(body, v)
     return render(HEAD + body + TAIL, v)
 
 

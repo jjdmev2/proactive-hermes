@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Cheap pre-check gate for the Proactive Hermes desk.
 
-Runs before the agent on every tick. It reads only envelope headers (no bodies,
-no LLM) and prints ONE last line of JSON:
+Runs before the agent on every tick. It reads envelope headers. With a Decisions key
+it also reads a short body preview of each new mail for the filter; a preview never
+reaches the agent's prompt. It prints ONE last line of JSON:
 
     {"wakeAgent": false}                                  -> nothing new, skip the LLM run
     {"wakeAgent": true, "context": {...}}                 -> new mail, wake the agent
@@ -10,6 +11,12 @@ no LLM) and prints ONE last line of JSON:
 The email cursor lives in the plugin state directory and is written atomically, so a
 killed run never leaves a half-updated cursor. Read-only against the mailboxes:
 no flag changes, no archiving, no sending.
+
+Fails closed: the gate wakes the agent ONLY for fresh, non-noise mail. Folder-read gaps
+alone and a broken gate never wake it. The cursor holds for a folder that failed, the
+run is logged to run_log.jsonl, and every run stamps `checked_at` in the cursor.
+ea_health raises a fault when the gate keeps running but an account has not been read
+for 3 hours, or when the last gate run ended in an error. The gate always exits 0.
 """
 from __future__ import annotations
 
@@ -65,6 +72,16 @@ def save_state(state: dict) -> None:
     os.replace(tmp, STATE)
 
 
+def run_log(**row) -> None:
+    """One line in run_log.jsonl next to the cursor. Never raises."""
+    try:
+        stamp = datetime.now(phconf.tz()).isoformat(timespec="seconds")
+        with (STATE.parent / "run_log.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": stamp, "job": "radar-gate", **row}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
 SNIPPET_MAX_MESSAGES = 25
 
 
@@ -102,7 +119,7 @@ def triage_fresh_mail(messages: list[dict]) -> tuple[list[dict], dict]:
     except Exception as exc:  # never let optional triage hide mail
         info = {"used": False, "reason": type(exc).__name__}
 
-    # Strip snippets even on the fail-open path, where triage can return its input unchanged.
+    # Strip snippets even when triage returns its input unchanged (no key, or the filter failed).
     kept = [{k: v for k, v in m.items() if k != "snippet"} for m in kept]
     if key and kept:
         try:
@@ -235,35 +252,29 @@ def main() -> int:
         except Exception:
             continue
     state["recent"] = pruned[-400:]
+    state["checked_at"] = now.isoformat(timespec="seconds")   # the gate ran, whatever it could read: ea_health compares
 
     save_state(state)
 
-    if not fresh and not gaps:
-        print(json.dumps({"wakeAgent": False}), flush=True)
-        return 0
-
-    if not fresh and gaps:
-        # Fail open: a folder we could not read may hold the one message that mattered.
-        print(
-            json.dumps(
-                {
-                    "wakeAgent": True,
-                    "context": {
-                        "new_mail": 0,
-                        "gate_gaps": gaps[:12],
-                        "note": "Folders failed to read this tick. Coverage is partial; the cursor was held for them.",
-                    },
-                },
-                ensure_ascii=False,
-            ),
-            flush=True,
-        )
+    if not fresh:
+        # Gaps alone never wake the agent: the cursor is held for the unread folders, run_log records it, and
+        # ea_health raises a fault when an account stays unread for more than 3 hours of gate runs.
+        out = {"wakeAgent": False}
+        if gaps:
+            out["gaps"] = gaps[:12]
+            run_log(gaps=gaps[:12], note="folders failed to read, no fresh mail, not waking")
+        print(json.dumps(out), flush=True)
         return 0
 
     fresh.sort(key=lambda m: m["date"], reverse=True)
     fresh, triage = triage_fresh_mail(fresh)
-    if not fresh and not gaps:
-        print(json.dumps({"wakeAgent": False, "triage": triage}), flush=True)
+    if not fresh:
+        # Everything was triaged as noise (gaps or not): no wake.
+        out = {"wakeAgent": False, "triage": triage}
+        if gaps:
+            out["gaps"] = gaps[:12]
+            run_log(gaps=gaps[:12], note="all new mail triaged as noise, folders failed to read, not waking")
+        print(json.dumps(out), flush=True)
         return 0
     context = {
         "new_mail": len(fresh),
@@ -289,6 +300,7 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Exception as exc:  # fail open: never hide a broken gate
-        print(json.dumps({"wakeAgent": True, "context": {"gate_error": str(exc)}}))
+    except Exception as exc:  # fail closed, loud to health: log it, never wake, always exit 0
+        run_log(gate_error=f"{type(exc).__name__}: {exc}"[:300])
+        print(json.dumps({"wakeAgent": False}))
         sys.exit(0)
