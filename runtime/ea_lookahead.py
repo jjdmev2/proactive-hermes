@@ -69,6 +69,7 @@ from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P / PYTHONSAFEPATH: the script folder is not on sys.path
 import phconf
 
 WINDOW_DAYS = 30

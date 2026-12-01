@@ -26,7 +26,9 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P / PYTHONSAFEPATH: the script folder is not on sys.path
 import phconf
 
 STATE = phconf.state_dir() / "email_cursor.json"

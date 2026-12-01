@@ -223,7 +223,7 @@ class CalendarReaderTests(OfflineTestCase):
 
     def test_runtime_has_no_write_calls(self):
         text = (Path(gcal_full.__file__)).read_text()
-        self.assertNotRegex(text, r"\.(insert|update|delete|patch|quickAdd|move)\(")
+        self.assertNotRegex(text, r"(?<!sys\.path)\.(insert|update|delete|patch|quickAdd|move)\(")   # Google API writes
 
 
 class JobTests(unittest.TestCase):

@@ -24,7 +24,10 @@ import re
 import subprocess
 from datetime import datetime, timezone
 from email.utils import getaddresses
+import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P / PYTHONSAFEPATH: the script folder is not on sys.path
 import phconf
 
 # Folder names tried in this order. Gmail and iCloud come first; the rest cover other IMAP servers.

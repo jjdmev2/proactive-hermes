@@ -17,7 +17,9 @@ import sqlite3
 import sys
 from contextlib import closing, redirect_stdout
 from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P / PYTHONSAFEPATH: the script folder is not on sys.path
 import ea_reminders as outbox
 import phconf
 

@@ -146,7 +146,8 @@ class SlashCommandTests(unittest.TestCase):
         self.assertEqual(slash("nonsense"), "Usage: /desk [setup|status]")
 
 
-# Static scan. Allowed sys.path edits: flat-mode branches (`else` of `if __package__:`) and the guarded
+# Static scan. Allowed sys.path edits: files Hermes never imports (scripts only), flat-mode branches (`else` of
+# `if __package__:`) and the guarded
 # "make Hermes importable" helpers, which are no-ops inside Hermes.
 SYS_PATH_OK = {("runtime/phconf.py", "_get_secret"), ("runtime/desk_say.py", "_agent_path"),
                ("runtime/ph_doctor.py", "_agent_path"), ("jobs.py", "_plugin_api"), ("runtime/ea_reminders.py", "bridge"),
@@ -185,7 +186,8 @@ class StaticGuards(unittest.TestCase):
                     bad.append(f"{rel}:{node.lineno} urlopen (follows redirects with the key)")
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                         and node.func.attr in ("insert", "append", "extend")
-                        and ast.unparse(node.func.value) == "sys.path" and not flat and (rel, fn) not in SYS_PATH_OK):
+                        and ast.unparse(node.func.value) == "sys.path" and not flat and (rel, fn) not in SYS_PATH_OK
+                        and not StaticGuards._script_only(rel)):
                     bad.append(f"{rel}:{node.lineno} sys.path.{node.func.attr} in {fn}")
         self.assertEqual(bad, [])
 
@@ -220,6 +222,23 @@ class StaticGuards(unittest.TestCase):
                       and node.args and isinstance(node.args[0], ast.Constant)):
                     todo.append(f"runtime/{node.args[0].value}.py")
         return rel not in reach
+
+
+class ScriptMode(unittest.TestCase):
+    def test_every_file_imports_as_a_script_under_safe_path(self):
+        """Cron runs these as scripts. Under PYTHONSAFEPATH (python -P) the script folder is not on sys.path,
+        so each flat-mode branch has to put it there itself."""
+        code = ("import importlib.util, sys\n"
+                "spec = importlib.util.spec_from_file_location('probe', sys.argv[1])\n"
+                "mod = sys.modules['probe'] = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n")
+        bad = []
+        for path in _plugin_files()[1:]:            # __init__.py is only ever a package
+            res = subprocess.run([sys.executable, "-P", "-c", code, str(path)], cwd=tempfile.gettempdir(),
+                                 capture_output=True, text=True, timeout=60)
+            if res.returncode:
+                bad.append(f"{path.relative_to(ROOT)}: {(res.stderr.strip().splitlines() or [''])[-1]}")
+        self.assertEqual(bad, [], "\n".join(bad))
 
 
 if __name__ == "__main__":

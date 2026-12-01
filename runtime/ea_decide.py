@@ -30,6 +30,7 @@ from pathlib import Path
 if __package__:   # inside Hermes: this profile's own copy (hermes_plugins.<slug>.runtime), no sys.path
     from . import phconf
 else:             # a script, or a flat test import
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P / PYTHONSAFEPATH: the script folder is not on sys.path
     import phconf
 
 URL = "https://api.openai.com/v1/decisions"
