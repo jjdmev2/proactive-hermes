@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,10 @@ import phconf
 STATE = phconf.state_dir() / "email_cursor.json"
 LOOKBACK_HOURS = 26          # first run / stale cursor window
 MAX_REPORT = 20              # cap the context handed to the model
-SCAN_LIMIT = 60              # envelopes read per folder, newest first (no server-side date filter)
+SCAN_LIMIT = 60              # envelopes per page, newest first (no server-side date filter)
+MAX_PAGES = 10               # up to 600 new envelopes per folder per run; beyond that run_log says "scan cap"
+# Tracking links can fill a whole preview and push the amount and the place out of it: keep only the host.
+LINK = re.compile(r"<?\bhttps?://([^/\s<>]+)[^\s<>]*>?")
 
 # Common bulk-mail patterns, extended by the configured sender and subject lists.
 NOISE_SENDERS = (
@@ -78,6 +82,7 @@ def run_log(**row) -> None:
     """One line in run_log.jsonl next to the cursor. Never raises."""
     try:
         stamp = datetime.now(phconf.tz()).isoformat(timespec="seconds")
+        STATE.parent.mkdir(parents=True, exist_ok=True)   # a scan-time row can come before the first save_state
         with (STATE.parent / "run_log.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"at": stamp, "job": "radar-gate", **row}, ensure_ascii=False) + "\n")
     except Exception:
@@ -96,7 +101,7 @@ def body_snippet(account: str, folder: str, msg_id: str, chars: int = 600) -> st
     lines = raw.splitlines()
     if "" in lines[:15]:
         lines = lines[lines.index(""):]
-    return " ".join(" ".join(lines).split())[:chars]
+    return " ".join(LINK.sub(r"<\1>", " ".join(lines)).split())[:chars]
 
 
 def _message_ref(message: dict) -> tuple[str, str, str]:
@@ -143,6 +148,39 @@ def is_noise(sender: str, subject: str) -> bool:
                                       for tag in (*NOISE_SUBJECTS, *mail["noise_subjects"]) if tag.strip())
 
 
+def _old(row: dict, floor_id, since: datetime) -> bool:
+    """Already seen: at or below the folder floor, else dated before `since`.
+
+    Ids are ascending inside one mailbox, so a message above the floor is new even when its date lags the cursor.
+    """
+    msg_id = str(row.get("id"))
+    if floor_id and msg_id.isdigit() and str(floor_id).isdigit():
+        return int(msg_id) <= int(floor_id)
+    try:
+        when = datetime.fromisoformat(row["date"])
+    except Exception:
+        return False
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)) < since
+
+
+def list_envelopes(account: str, folder: str, floor_id, since: datetime) -> list[dict]:
+    """Newest first, page by page until a page holds an already-seen envelope. One page alone lost the oldest
+    mail for good when more than SCAN_LIMIT arrived between two runs: the floor jumped past it.
+    Raises when a page fails, so the caller holds the folder's floor and the next run reads it again.
+    """
+    rows: list[dict] = []
+    for page in range(1, MAX_PAGES + 1):
+        batch = json.loads(himalaya(["envelope", "list", "-a", account, "-f", folder, "-o", "json",
+                                     "-s", str(SCAN_LIMIT), "-p", str(page)]))
+        if not isinstance(batch, list):
+            raise ValueError("envelope list is not a list")
+        rows += batch
+        if len(batch) < SCAN_LIMIT or any(_old(r, floor_id, since) for r in batch if isinstance(r, dict)):
+            return rows
+    run_log(gate_error=f"scan cap: {account}:{folder} has over {len(rows)} new envelopes, the oldest were skipped")
+    return rows
+
+
 def scan(account: str, folders: list[str], since: datetime, floors: dict) -> tuple[list[dict], list[str]]:
     """Read one account's folders.
 
@@ -156,18 +194,8 @@ def scan(account: str, folders: list[str], since: datetime, floors: dict) -> tup
     for folder in folders:
         floor_id = (floors.get(folder) or {}).get("floor_id")
         try:
-            rows = json.loads(
-                himalaya(
-                    [
-                        "envelope", "list", "-a", account, "-f", folder,
-                        "-o", "json", "-s", str(SCAN_LIMIT),
-                    ]
-                )
-            )
+            rows = list_envelopes(account, folder, floor_id, since)
         except Exception:
-            failed.append(folder)
-            continue
-        if not isinstance(rows, list):
             failed.append(folder)
             continue
         for row in rows:
@@ -177,10 +205,8 @@ def scan(account: str, folders: list[str], since: datetime, floors: dict) -> tup
                 continue
             if when.tzinfo is None:
                 when = when.replace(tzinfo=timezone.utc)
-            if when < since:
-                continue
             msg_id = str(row.get("id"))
-            if floor_id and msg_id.isdigit() and floor_id.isdigit() and int(msg_id) <= int(floor_id):
+            if _old(row, floor_id, since):
                 continue
             sender = (row.get("from") or {}).get("addr") or ""
             subject = row.get("subject") or ""

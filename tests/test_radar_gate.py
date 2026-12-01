@@ -625,6 +625,39 @@ class MailGateFailsClosed(RadarCase):
         self.assertEqual(out.getvalue(), '{"wakeAgent": false}\n')
         self.assertEqual(self.run_log(), [])
 
+    def paged(self, folder_rows: list[dict]):
+        """A folder served newest first, SCAN_LIMIT per page, like himalaya's -s/-p."""
+        def himalaya(args, timeout=25):
+            if args[args.index("-f") + 1] != "INBOX" or args[args.index("-a") + 1] != "work":
+                return "[]"
+            page = int(args[args.index("-p") + 1]) if "-p" in args else 1
+            size = ea_mail_gate.SCAN_LIMIT
+            return json.dumps(folder_rows[(page - 1) * size: page * size])
+        return patch.object(ea_mail_gate, "himalaya", himalaya)
+
+    def test_more_new_mail_than_one_page_between_two_runs_is_all_read(self):
+        """61 arrivals after the floor: one page dropped the oldest for good once the floor moved past it."""
+        self.write_state("email_cursor.json", {"accounts": {"work": {"last_seen": stamp(120),
+                                                                     "folders": {"INBOX": {"floor_id": "100"}}}}})
+        rows = [self.envelope(str(i), minutes_ago=200 - i) for i in range(161, 90, -1)]   # 161..91, newest first
+        with self.paged(rows), patch.object(ea_mail_gate, "MAX_REPORT", 100):
+            out = self.gate()
+        ids = sorted(int(m["id"]) for m in out["context"]["messages"])
+        self.assertEqual(ids, list(range(101, 162)))     # all 61 new, the oldest (101) included, none at or below 100
+        self.assertEqual(out["context"]["new_mail"], 61)
+
+    def test_a_folder_with_more_new_mail_than_the_page_cap_logs_scan_cap(self):
+        rows = [self.envelope(str(i), minutes_ago=1) for i in range(500, 0, -1)]
+        with self.paged(rows), patch.object(ea_mail_gate, "MAX_PAGES", 2):
+            self.gate()
+        self.assertTrue(any("scan cap: work:INBOX" in (r.get("gate_error") or "") for r in self.run_log()))
+
+    def test_body_previews_keep_only_the_host_of_a_link(self):
+        raw = "From: shop\nSubject: x\n\nOrder 241445 <https://track.example.com/a/b?c=" + "x" * 500 + "> ready at Store 12"
+        with patch.object(ea_mail_gate, "himalaya", return_value=raw):
+            text = ea_mail_gate.body_snippet("work", "INBOX", "1", chars=80)
+        self.assertEqual(text, "Order 241445 <track.example.com> ready at Store 12")
+
     def test_a_crash_prints_the_quiet_gate_logs_it_and_exits_zero(self):
         out = io.StringIO()
         broken = {**phconf.CFG, "mail": None}
